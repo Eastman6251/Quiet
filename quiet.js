@@ -1,3 +1,4 @@
+/** @namespace */
 var Quiet = (function() {
     // sampleBufferSize is the number of audio samples we'll write per onaudioprocess call
     // must be a power of two. we choose the absolute largest permissible value
@@ -8,7 +9,7 @@ var Quiet = (function() {
     var emscriptenInitialized = false;
     var profilesFetched = false;
 
-    // profiles is the string content of profiles.json
+    // profiles is the string content of quiet-profiles.json
     var profiles;
 
     // our local instance of window.AudioContext
@@ -58,12 +59,25 @@ var Quiet = (function() {
         checkInitState();
     };
 
-    // do async fetch of profiles.json
-    // this file allows us to configure the transmitter/receiver parameters
-    function setProfilesPath(profilesPath) {
+    /**
+     * Set the path prefix of quiet-profiles.json and do an async fetch of that path.
+     * This file is used to configure Transmitter and Receiver parameters.
+     * <br><br>
+     * This function must be called before creating a Transmitter or Receiver.
+     * @function setProfilesPrefix
+     * @memberof Quiet
+     * @param {string} prefix - The path prefix where Quiet will fetch quiet-profiles.json
+     * @example
+     * setProfilesPrefix("/js/");  // fetches /js/quiet-profiles.json
+     */
+    function setProfilesPrefix(prefix) {
         if (profilesFetched) {
             return;
         }
+        if (!prefix.endsWith("/")) {
+            prefix += "/";
+        }
+        var profilesPath = prefix + "quiet-profiles.json";
 
         var fetch = new Promise(function(resolve, reject) {
             var xhr = new XMLHttpRequest();
@@ -89,14 +103,30 @@ var Quiet = (function() {
         });
     };
 
-    // set path prefix of quiet-emscripten.js.mem
-    // this must be done before quiet-emscripten.js has started loading
+    /**
+     * Set the path prefix of quiet-emscripten.js.mem.
+     * This file is used to initialize the memory state of emscripten.
+     * <br><br>
+     * This function must be called before quiet-emscripten.js has started loading.
+     * If it is not called first, then emscripten will default to a prefix of "".
+     * @function setMemoryInitializerPrefix
+     * @memberof Quiet
+     * @param {string} prefix - The path prefix where emscripten will fetch quiet-emscripten.js.mem
+     * @example
+     * setMemoryInitializerPrefix("/");  // fetches /quiet-emscripten.js.mem
+     */
     function setMemoryInitializerPrefix(prefix) {
         Module.memoryInitializerPrefixURL = prefix;
     }
 
-    // give consumer a callback when quiet can be used
-    // if it can be used now, callback immediately
+    /**
+     * Add a callback to be called when Quiet is ready for use, e.g. when Transmitters and Receivers can be created.
+     * @function addReadyCallback
+     * @memberof Quiet
+     * @param {function} c - The user function which will be called
+     * @example
+     * addReadyCallback(function() { console.log("ready!"); });
+     */
     function addReadyCallback(c) {
         if (isReady()) {
             c();
@@ -105,13 +135,36 @@ var Quiet = (function() {
         readyCallbacks.push(c);
     }
 
-    // newTransmitter takes one argument, a string key for profiles.json
-    // the profile at that key (profilename) will be used to create a data transmitter
-    // newTransmitter returns a function(payload, doneCallback) which can be called
-    //     by the user to begin emitting the string payload as sound
-    //     doneCallback will be called once the entire payload has been sent
+    /**
+     * Callback used by transmit to notify user that transmission has finished
+     * @callback onTransmitFinish
+     * @memberof Quiet
+     */
+
+    /**
+     * Callback for user to provide data to a Quiet transmitter
+     * <br><br>
+     * This callback may be used multiple times, but the user must wait for the finished callback between subsequent calls.
+     * @callback transmit
+     * @memberof Quiet
+     * @param {string} payload - string which will be encoded and sent to speaker
+     * @param {onTransmitFinish} [done] - callback to notify user that transmission has completed
+     * @example
+     * transmit("Hello, World!", function() { console.log("transmission complete"); });
+     */
+
+    /**
+     * Create a new Transmitter configured by the given profile name.
+     * @function newTransmitter
+     * @memberof Quiet
+     * @param {string} profileName - name of profile to use, must be a key in quiet-profiles.json
+     * @returns {transmit} transmit - transmit callback which user calls to start transmission
+     * @example
+     * var transmit = newTransmitter("robust");
+     * transmit("Hello, World!", function() { console.log("transmission complete"); });
+     */
     function newTransmitter(profilename) {
-        // get an encoder_options object for our profiles.json and profile key
+        // get an encoder_options object for our quiet-profiles.json and profile key
         var c_profiles = Module.intArrayFromString(profiles);
         var c_profilename = Module.intArrayFromString(profilename);
         var opt = Module.ccall('get_encoder_profile_str', 'pointer', ['array', 'array'], [c_profiles, c_profilename]);
@@ -221,9 +274,23 @@ var Quiet = (function() {
         });
     };
 
-    // create a new receiver with the profile specified by profileName (should match profile of transmitter)
-    // the second argument is a callback which will be called each time a new chunk of data is received
-    // this chunk will vary in size depending on the profile in use
+    /**
+     * Callback used by receiver to notify user of data received via microphone/line-in.
+     *
+     * @callback onReceive
+     * @memberof Quiet
+     * @param {string} payload - chunk of data received
+     */
+
+    /**
+     * Create a new receiver with the profile specified by profileName (should match profile of transmitter).
+     * @function newReceiver
+     * @memberof Quiet
+     * @param {string} profileName - name of profile to use, must be a key in quiet-profiles.json
+     * @param {onReceive} onRecieve - callback which receiver will call to send user received data
+     * @example
+     * newReceiver("robust", function(payload) { console.log("received chunk of data: " + payload); });
+     */
     function newReceiver(profileName, onReceive) {
         var c_profiles = Module.intArrayFromString(profiles);
         var c_profilename = Module.intArrayFromString(profileName);
@@ -295,7 +362,7 @@ var Quiet = (function() {
 
     return {
         emscriptenInitialized: onEmscriptenInitialized,
-        setProfilesPath: setProfilesPath,
+        setProfilesPrefix: setProfilesPrefix,
         setMemoryInitializerPrefix: setMemoryInitializerPrefix,
         addReadyCallback: addReadyCallback,
         transmitter: newTransmitter,
